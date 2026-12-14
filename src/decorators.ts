@@ -66,7 +66,10 @@ export type AutoSwaggerSchemaReference =
 export type AutoSwaggerBody =
   | AutoSwaggerSchemaReference
   | AutoSwaggerJsonValue
-  | AutoSwaggerSchemaMap;
+  | AutoSwaggerSchema
+  | AutoSwaggerSchemaMap
+  | readonly AutoSwaggerBody[]
+  | { [key: string]: AutoSwaggerBody };
 
 export interface AutoSwaggerHeader {
   description?: string;
@@ -88,6 +91,8 @@ export type AutoSwaggerParameterMap = Record<string, AutoSwaggerParameter>;
 
 export interface AutoSwaggerResponse {
   body?: AutoSwaggerBody;
+  example?: AutoSwaggerJsonValue;
+  examples?: Record<string, AutoSwaggerJsonValue>;
   description?: string;
   headers?: AutoSwaggerHeaderMap;
 }
@@ -106,6 +111,7 @@ export interface AutoSwaggerDecoratorOptions {
   description?: string;
   hideControllerPath?: boolean;
   tag?: string;
+  security?: Record<string, string[]>[];
   operationId?: string;
   requestBody?: AutoSwaggerBody;
   requestFormDataBody?: AutoSwaggerBody;

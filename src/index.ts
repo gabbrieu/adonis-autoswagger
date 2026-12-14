@@ -23,3 +23,15 @@ export type {
 } from "./types.js";
 
 export default new AutoSwaggerGenerator();
+
+export { SwaggerError, formatDiagnostic } from "./options.js";
+export type {
+  Diagnostic,
+  EnvironmentModes,
+  GenerationOptions,
+  SourceFilter,
+  SwaggerOptions,
+  VineMapping,
+  VineOptions,
+} from "./options.js";
+export type { AutoSwaggerSchema, AutoSwaggerJsonValue } from "./decorators.js";

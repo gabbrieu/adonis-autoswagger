@@ -1,0 +1,8 @@
+{
+  "type": "module",
+  "imports": {
+    "#controllers/*": "./api/*.js",
+    "#models/*": "./domain/*.js",
+    "#validators/*": "./contracts/*.js"
+  }
+}

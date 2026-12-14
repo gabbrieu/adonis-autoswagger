@@ -1,6 +1,6 @@
 {
   "name": "@gabbrieu/adonis-autoswagger",
-  "version": "1.8.0",
+  "version": "2.0.0",
   "description": "Auto-Generate swagger docs for AdonisJS with decorators",
   "type": "module",
   "main": "dist/index.js",
@@ -9,7 +9,8 @@
     "test": "npm run build && tsc --project tsconfig.test.json && node --experimental-strip-types --test tests/*.test.ts",
     "dev": "watchexec -e ts -- tsc",
     "build": "tsc",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "type-check": "tsc -p tsconfig.test.json"
   },
   "author": "Gabriel Mendes <gabrielhmendes@hotmail.com>",
   "repository": {
@@ -24,13 +25,13 @@
     "@vinejs/vine": "^4.4.0",
     "lodash": "^4.18.1",
     "parse-imports": "^3.0.0",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.0",
+    "typescript": "^6.0.3"
   },
   "devDependencies": {
     "@types/json-schema": "^7.0.15",
     "@types/lodash": "^4.17.24",
-    "@types/node": "^25.9.1",
-    "typescript": "^6.0.3"
+    "@types/node": "^25.9.1"
   },
   "files": [
     "/dist"
@@ -43,5 +44,8 @@
     "bracketSpacing": true,
     "arrowParens": "always"
   },
-  "packageManager": "yarn@1.22.17"
+  "packageManager": "yarn@1.22.17",
+  "bin": {
+    "adonis-autoswagger": "dist/cli.js"
+  }
 }

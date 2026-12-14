@@ -1,7 +1,8 @@
+import type { GenerationOptions } from "./options.js";
 /**
  * Autoswagger generator configuration.
  */
-export interface AutoSwaggerConfigOptions {
+export interface AutoSwaggerConfigOptions extends GenerationOptions {
   /**
    * API title used in the generated OpenAPI `info.title` field when `info` is not provided.
    *
@@ -131,19 +132,14 @@ export interface AutoSwaggerConfigOptions {
   persistAuthorization?: boolean;
 
   /**
-   * Internal application source path used while scanning controllers, validators, serializers,
-   * models, interfaces, and types.
-   *
-   * The generator derives this from `path + "app"` during generation, so user config normally
-   * should not set it manually.
+   * @deprecated Configure project sources with path, models and validators.
    *
    * @internal
    */
   appPath?: string;
 
   /**
-   * Prints debug information while generating documentation, including resolved options,
-   * discovered schemas, custom import paths, and route decorator lookup details.
+   * Prints the generated path and schema counts.
    *
    * @default false
    * @example
@@ -181,7 +177,8 @@ export interface AutoSwaggerConfigOptions {
    * Environment name that makes `json()` and `docs()` read pre-generated Swagger files
    * instead of generating documentation from routes at runtime.
    *
-   * The generator compares this value with `process.env.NODE_ENV`.
+   * The generator compares this value with `process.env.NODE_ENV` only when
+   * `mode` is omitted. An explicit mode or environment map takes precedence.
    *
    * @default "production"
    * @example

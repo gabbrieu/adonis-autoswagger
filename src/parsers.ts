@@ -172,8 +172,7 @@ export class ModelParser {
 
       let field = s2[0];
       let type = s2[1] || "";
-      const isRequired =
-        index > 0 && lines[index - 1].includes("@required");
+      const isRequired = index > 0 && lines[index - 1].includes("@required");
       type = type.trim();
       let enums: any[] = [];
       let format = "";
@@ -363,207 +362,40 @@ export class ModelParser {
   }
 }
 
+/** Compatibility adapter for already-loaded legacy validators. Never runs validation. */
 export class ValidatorParser {
-  exampleGenerator: ExampleGenerator;
-  constructor() {
-    this.exampleGenerator = new ExampleGenerator({});
-  }
   async validatorToObject(validator: AutoSwaggerVineValidator) {
-    // console.dir(validator.toJSON()["refs"], { depth: null });
-    // console.dir(json, { depth: null });
-    const obj = {
-      type: "object",
-      properties: this.parseSchema(
-        validator.toJSON()["schema"]["schema"],
-        validator.toJSON()["refs"]
-      ),
-    };
-    // console.dir(obj, { depth: null });
-    const testObj = this.objToTest(obj["properties"]);
-    return await this.parsePropsAndMeta(obj, testObj, validator);
-  }
-
-  async parsePropsAndMeta(obj, testObj, validator: AutoSwaggerVineValidator) {
-    // console.log(Object.keys(errors));
-    const { SimpleMessagesProvider } = await import("@vinejs/vine");
-    const [e] = await validator.tryValidate(testObj, {
-      messagesProvider: new SimpleMessagesProvider({
-        required: "REQUIRED",
-        string: "TYPE",
-        object: "TYPE",
-        number: "TYPE",
-        boolean: "TYPE",
-      }),
-    });
-
-    // if no errors, this means all object-fields are of type number (which we use by default)
-    // and we can return the object
-    if (e === null) {
-      obj["example"] = testObj;
-      return obj;
-    }
-
-    const msgs = e.messages;
-
-    for (const m of msgs) {
-      const err = m["message"];
-      let objField = m["field"].replace(".", ".properties.");
-      if (m["field"].includes(".0")) {
-        objField = objField.replaceAll(`.0`, ".items");
-      }
-      if (err === "TYPE") {
-        lodash.set(obj["properties"], objField, {
-          ...lodash.get(obj["properties"], objField),
-          type: m["rule"],
-          example: this.exampleGenerator.exampleByType(m["rule"]),
-        });
-        if (m["rule"] === "string") {
-          if (lodash.get(obj["properties"], objField)["minimum"]) {
-            lodash.set(obj["properties"], objField, {
-              ...lodash.get(obj["properties"], objField),
-              minLength: lodash.get(obj["properties"], objField)["minimum"],
-            });
-            lodash.unset(obj["properties"], objField + ".minimum");
-          }
-          if (lodash.get(obj["properties"], objField)["maximum"]) {
-            lodash.set(obj["properties"], objField, {
-              ...lodash.get(obj["properties"], objField),
-              maxLength: lodash.get(obj["properties"], objField)["maximum"],
-            });
-            lodash.unset(obj["properties"], objField + ".maximum");
-          }
-        }
-
-        lodash.set(
-          testObj,
-          m["field"],
-          this.exampleGenerator.exampleByType(m["rule"])
+    const { schema, refs } = validator.toJSON() as any;
+    function read(node: any): Record<string, any> {
+      const result: Record<string, any> = {};
+      const type = node.subtype ?? node.type;
+      if (["string", "number", "boolean", "array", "object"].includes(type))
+        result.type = type;
+      if (node.allowNull) result.nullable = true;
+      if (node.type === "array") result.items = read(node.each);
+      if (node.type === "object") {
+        result.properties = Object.fromEntries(
+          node.properties.map((p) => [p.fieldName, read(p)])
         );
+        const required = node.properties
+          .filter((p) => !p.isOptional)
+          .map((p) => p.fieldName);
+        if (required.length) result.required = required;
       }
-
-      if (err === "FORMAT") {
-        lodash.set(obj["properties"], objField, {
-          ...lodash.get(obj["properties"], objField),
-          format: m["rule"],
-          type: "string",
-          example: this.exampleGenerator.exampleByValidatorRule(m["rule"]),
-        });
-        lodash.set(
-          testObj,
-          m["field"],
-          this.exampleGenerator.exampleByValidatorRule(m["rule"])
-        );
+      for (const rule of node.validations ?? []) {
+        const options = refs[rule.ruleFnId]?.options;
+        if (Array.isArray(options?.choices))
+          Object.assign(result, enumSchema(options.choices));
+        const suffix =
+          type === "array" ? "Items" : type === "string" ? "Length" : "imum";
+        if (typeof options?.min === "number")
+          result["min" + suffix] = options.min;
+        if (typeof options?.max === "number")
+          result["max" + suffix] = options.max;
       }
+      return result;
     }
-
-    // console.dir(obj, { depth: null });
-    obj["example"] = testObj;
-    return obj;
-  }
-
-  objToTest(obj: any) {
-    const res: Record<string, any> = {};
-    Object.keys(obj).forEach((key) => {
-      if (obj[key]["type"] === "object") {
-        res[key] = this.objToTest(obj[key]["properties"]);
-      } else if (obj[key]["type"] === "array") {
-        if (obj[key]["items"]["type"] === "object") {
-          res[key] = [this.objToTest(obj[key]["items"]["properties"])];
-        } else {
-          res[key] = [obj[key]["items"]["example"]];
-        }
-      } else {
-        res[key] = obj[key]["example"];
-      }
-    });
-    return res;
-  }
-
-  parseSchema(json, refs) {
-    const obj: Record<string, any> = {};
-    for (const p of json["properties"]) {
-      let meta: {
-        minimum?: number;
-        maximum?: number;
-        pattern?: string;
-      } = {};
-      for (const v of p["validations"]) {
-        if (refs[v["ruleFnId"]].options?.min) {
-          meta = { ...meta, minimum: refs[v["ruleFnId"]].options.min };
-        }
-        if (refs[v["ruleFnId"]].options?.max) {
-          meta = { ...meta, maximum: refs[v["ruleFnId"]].options.max };
-        }
-        if (refs[v["ruleFnId"]].options?.toString().includes("/")) {
-          meta = { ...meta, pattern: refs[v["ruleFnId"]].options.toString() };
-        }
-      }
-
-      // console.dir(p, { depth: null });
-      // console.dir(validations, { depth: null });
-      // console.log(min, max, choices, regex);
-
-      obj[p["fieldName"]] =
-        p["type"] === "object"
-          ? { type: "object", properties: this.parseSchema(p, refs) }
-          : p["type"] === "array"
-            ? {
-                type: "array",
-                items:
-                  p["each"]["type"] === "object"
-                    ? {
-                        type: "object",
-                        properties: this.parseSchema(p["each"], refs),
-                      }
-                    : this.parseLiteralSchema(p["each"], refs, meta),
-              }
-            : this.parseLiteralSchema(p, refs, meta);
-      if (!p["isOptional"]) obj[p["fieldName"]]["required"] = true;
-    }
-    return obj;
-  }
-
-  private parseLiteralSchema(
-    property: Record<string, any>,
-    refs: Record<string, any>,
-    meta: Record<string, any>
-  ) {
-    const choices = this.getEnumChoices(property, refs);
-    if (choices) {
-      return {
-        ...enumSchema(choices),
-        ...meta,
-      };
-    }
-
-    const type = this.normalizeVineType(
-      property["subtype"] ?? property["type"]
-    );
-    return {
-      type,
-      example: meta.minimum
-        ? meta.minimum
-        : this.exampleGenerator.exampleByType(type),
-      ...meta,
-    };
-  }
-
-  private getEnumChoices(
-    property: Record<string, any>,
-    refs: Record<string, any>
-  ): any[] | null {
-    for (const validation of property["validations"] ?? []) {
-      const choices = refs[validation["ruleFnId"]]?.options?.choices;
-      if (Array.isArray(choices)) return choices;
-    }
-
-    return null;
-  }
-
-  private normalizeVineType(type: string): string {
-    if (type === "literal") return "number";
-    if (["string", "number", "boolean"].includes(type)) return type;
-    return "number";
+    return read(schema.schema);
   }
 }
 

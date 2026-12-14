@@ -1,605 +1,341 @@
-<h1 align="center">
-Adonis AutoSwagger <br />
-<img src="https://upload.wikimedia.org/wikipedia/commons/a/ab/Swagger-logo.png" height="50" />
-</h1>
+# @gabbrieu/adonis-autoswagger
 
-[![Version](https://img.shields.io/github/tag/gabbrieu/adonis-autoswagger.svg?style=flat?branch=main)]()
-[![GitHub stars](https://img.shields.io/github/stars/gabbrieu/adonis-autoswagger.svg?style=social&label=Star)]()
-[![GitHub watchers](https://img.shields.io/github/watchers/gabbrieu/adonis-autoswagger.svg?style=social&label=Watch)]()
-[![GitHub forks](https://img.shields.io/github/forks/gabbrieu/adonis-autoswagger.svg?style=social&label=Fork)]()
+Gere OpenAPI 3.0.3 a partir dos fontes TypeScript de uma aplicação AdonisJS 6. O CLI lê o projeto com a Compiler API do TypeScript. O servidor pode servir somente os arquivos JSON e YAML gerados no build.
 
-### Auto-Generate swagger docs for AdonisJS
+Requer Node.js 22 ou superior. O pacote inclui o TypeScript nas dependências de geração. A importação do decorator, das interfaces gráficas e a leitura de artefatos não carregam o compilador.
 
-## 💻️ Install
+## Começando
 
-```bash
-yarn add adonis-autoswagger
+```sh
+npm install @gabbrieu/adonis-autoswagger
 ```
 
----
+Na raiz da aplicação, o CLI descobre `config/swagger.ts` automaticamente. Se o arquivo não existir, usa os padrões do pacote.
 
-## ⭐️ Features
+```sh
+yarn adonis-autoswagger
+```
 
-- Creates **paths** automatically based on `routes.ts`
-- Creates **schemas** automatically based on `app/Models/*`
-- Creates **schemas** automatically based on `app/Interfaces/*`
-- Creates **schemas** automatically based on `app/Validators/*` (only for adonisJS v6)
-- Creates **schemas** automatically based on `app/Types/*` (only for adonisJS v6)
-- **Rich configuration** via decorators
-- Works also in **production** mode
-- `node ace docs:generate` command
-
----
-
-## ✌️Usage
-
-Create a file `/config/swagger.ts`
+A geração lê o objeto exportado como `default` pela AST, sem importar ou executar os módulos da aplicação. Você pode reutilizar o arquivo existente, inclusive com constantes, imports, reexports, aliases, arrays, spreads, `as const` e `satisfies`. Exemplo de `config/swagger.ts`:
 
 ```ts
-// for AdonisJS v6
-import path from "node:path";
-import url from "node:url";
-// ---
+import type { SwaggerOptions } from '@gabbrieu/adonis-autoswagger'
 
+const prefix = '/v1/partners'
 export default {
-  // path: __dirname + "/../", for AdonisJS v5
-  path: path.dirname(url.fileURLToPath(import.meta.url)) + "/../", // for AdonisJS v6
-  title: "Foo", // use info instead
-  version: "1.0.0", // use info instead
-  description: "", // use info instead
-  tagIndex: 2,
-  productionEnv: "production", // optional
-  info: {
-    title: "title",
-    version: "1.0.0",
-    description: "",
+  mode: {
+    development: 'ast',
+    staging: 'artifact',
+    production: 'artifact',
   },
-  snakeCase: true,
-
-  debug: false, // set to true, to get some useful debug output
-  ignore: ["/swagger", "/docs"],
-  preferredPutPatch: "PUT", // if PUT/PATCH are provided for the same route, prefer PUT
-  common: {
-    parameters: {}, // OpenAPI conform parameters that are commonly used
-    headers: {}, // OpenAPI conform headers that are commonly used
+  info: { title: 'Partners API', version: '1.0.0' },
+  persistAuthorization: true,
+  entrypoints: ['start/routes.ts'],
+  include: [`${prefix}/*`],
+  exclude: [`${prefix}/internal/*`],
+  models: {
+    include: ['#models', 'app/types/public.ts', 'app/dto/**/*.ts'],
+    exclude: ['app/models/internal/**'],
   },
-  securitySchemes: {}, // optional
-  authMiddlewares: ["auth", "auth:api"], // optional
-  defaultSecurityScheme: "BearerAuth", // optional
-  persistAuthorization: true, // persist authorization between reloads on the swagger page
-  showFullPath: false, // show the controller path after endpoint description
-};
+  validators: {
+    include: ['app/validators/public', 'app/validators/shared.ts'],
+    exclude: ['**/private/**'],
+  },
+  output: { json: 'openapi/public.json', yaml: 'openapi/public.yml' },
+} satisfies SwaggerOptions
 ```
 
-In your `routes.ts`
+### Um único export para todos os ambientes
 
-## 6️⃣ for AdonisJS v6
-
-```js
-import AutoSwagger from "@gabbrieu/adonis-autoswagger";
-import swagger from "#config/swagger";
-// returns swagger in YAML
-router.get("/swagger", async () => {
-  return AutoSwagger.default.docs(router.toJSON(), swagger);
-});
-
-// Renders Swagger-UI and passes YAML-output of /swagger
-router.get("/docs", async () => {
-  return AutoSwagger.default.ui("/swagger", swagger);
-  // return AutoSwagger.default.scalar("/swagger"); to use Scalar instead. If you want, you can pass proxy url as second argument here.
-  // return AutoSwagger.default.rapidoc("/swagger", "view"); to use RapiDoc instead (pass "view" default, or "read" to change the render-style)
-});
-```
-
-## 5️⃣ for AdonisJS v5
-
-```js
-import AutoSwagger from "@gabbrieu/adonis-autoswagger";
-import swagger from "Config/swagger";
-// returns swagger in YAML
-Route.get("/swagger", async () => {
-  return AutoSwagger.docs(Route.toJSON(), swagger);
-});
-
-// Renders Swagger-UI and passes YAML-output of /swagger
-Route.get("/docs", async () => {
-  return AutoSwagger.ui("/swagger", swagger);
-});
-```
-
-### 👍️ Done
-
-Visit `http://localhost:3333/docs` to see AutoSwagger in action.
-
-### Functions
-
-- `async docs(routes, conf)`: get the specification in YAML format
-- `async json(routes, conf)`: get the specification in JSON format
-- `ui(path, conf)`: get default swagger UI
-- `rapidoc(path, style)`: get rapidoc UI
-- `scalar(path, proxyUrl)`: get scalar UI
-- `stoplight(path, theme)`: get stoplight elements UI
-- `jsonToYaml(json)`: can be used to convert `json()` back to yaml
-
----
-
-## 💡 Compatibility
-
-For controllers to get detected properly, please load them lazily.
+No servidor, importe a mesma configuração em `start/routes.ts` e passe o objeto a `json()` ou `docs()`. Assim o runner conhece o modo e os caminhos dos arquivos mesmo sem os fontes.
 
 ```ts
-✅ const TestController = () => import('#controllers/test_controller')
-❌ import TestController from '#controllers/test_controller'
+import router from '@adonisjs/core/services/router'
+import AutoSwagger from '@gabbrieu/adonis-autoswagger'
+import swagger from '#config/swagger'
+
+router.get('/swagger', () => AutoSwagger.json(undefined, swagger))
+router.get('/swagger.yml', async ({ response }) => {
+  response.type('application/yaml')
+  return AutoSwagger.docs(undefined, swagger)
+})
+router.get('/docs', () => AutoSwagger.ui('/swagger', swagger))
 ```
 
-## 🧑‍💻 Advanced usage
+Acesse `/docs` para visualizar a documentação. Se o seu filtro incluir essas rotas, adicione-as a `ignore`.
 
-### Additional configuration
+- `json()` devolve um objeto e `docs()` devolve texto YAML. A cada chamada, o mapa `mode` escolhe a entrada correspondente ao valor exato de `process.env.NODE_ENV`. No exemplo, `development` gera por AST, enquanto `staging` e `production` leem os arquivos de `output` sem carregar o compilador. Um arquivo ausente gera erro, sem regeneração.
+- Use chaves personalizadas para outros ambientes. Quando `NODE_ENV` estiver ausente ou sem correspondência, vale `mode.default` ou, na ausência dessa chave, `artifact`. Por exemplo, `mode: { development: 'ast', default: 'artifact' }` cobre todos os demais ambientes com os arquivos prontos.
+- O mapa aceita apenas `'ast'` e `'artifact'`. O modo legado continua disponível pela opção explícita `mode: 'legacy'` na API. O mapa tem prioridade sobre `productionEnv`.
+- Com um mapa, o CLI, `generate()` e `writeFile()` sempre geram por AST, inclusive com `NODE_ENV=production`. Isso permite usar o mesmo arquivo no builder e no runner.
 
-**info**
-See [Swagger API General Info](https://swagger.io/docs/specification/api-general-info/) for details.
+### Seleção da configuração
 
-**securitySchemes**
+- A raiz vem de `--root` ou de `path` na API programática, com o diretório atual como padrão. A leitura estática ignora o campo `path` dentro do arquivo TypeScript. Pode manter expressões antigas como `path.dirname(url.fileURLToPath(import.meta.url)) + "/../"`. A geração não precisa avaliá-las.
+- `--config arquivo.ts` ou `--config arquivo.json` seleciona um único arquivo em lugar da descoberta automática. O caminho desse arquivo é relativo ao diretório atual. `--no-config` desativa a descoberta. A API de geração AST oferece as mesmas opções com `configFile: 'arquivo.ts'` ou `configFile: false`.
+- Flags e opções explícitas da API substituem cada opção de primeiro nível do arquivo, inclusive listas e objetos inteiros. Repita `--entry`, `--include` e `--exclude` para fornecer listas. `--json` e `--yaml` selecionam os formatos e substituem `output`. Os destinos são relativos à raiz. Os padrões são `swagger.json` e `swagger.yml`.
+- Use `--tsconfig` quando os imports da própria configuração dependem de aliases de outro projeto TypeScript. A leitura de artefatos prontos e o modo legado não descobrem arquivos de configuração.
+- Uma expressão dinâmica, como `env.get(...)`, gera diagnóstico com arquivo e posição. `strict: true` ou `--strict` transforma avisos em erros. Um filtro, destino, arquivo de entrada, modo, opção de compilação ou spread de primeiro nível que não possa ser resolvido interrompe a geração mesmo fora do modo estrito. Assim uma exclusão dinâmica não expõe rotas privadas. Forneça valores estáticos ou substitua a opção na chamada.
 
-Add/Overwrite security schemes [Swagger Authentication](https://swagger.io/docs/specification/authentication/) for details.
+```sh
+# Reaproveita os metadados do config/swagger.ts e altera o grupo e os destinos
+yarn adonis-autoswagger --include '*/b2b/*' --json openapi/b2b.json --yaml openapi/b2b.yml
+
+# Seleciona outra configuração para uma especificação independente
+yarn adonis-autoswagger --config config/internal.ts --strict
+```
+
+Para experimentar neste repositório, depois de instalar as dependências:
+
+```sh
+npm run build
+node dist/cli.js --root tests/fixtures/offline --config tests/fixtures/offline/options.json \
+  --json ../../../dist/partners.json --yaml ../../../dist/partners.yml --strict
+```
+
+A [fixture](tests/fixtures/offline) inclui imports por efeito colateral, métodos estáticos, macros, relações cíclicas, rotas inválidas filtradas e inicializadores que lançam erros. A geração não requer Adonis inicializado, banco, rede, credenciais ou `.env`.
+
+## Builder e runner
+
+Gere antes de compilar a aplicação. O exemplo abaixo é um trecho de Dockerfile para uma aplicação com npm, lockfile e diretório de trabalho `/app`. Ajuste a instalação de dependências do runner conforme o empacotamento da aplicação.
+
+```dockerfile
+FROM node:22 AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN ./node_modules/.bin/adonis-autoswagger --strict
+RUN node ace build
+
+FROM node:22 AS runner
+WORKDIR /app
+COPY --from=builder /app/build/ ./
+RUN npm ci --omit=dev
+COPY --from=builder /app/openapi/ ./openapi/
+CMD ["node", "bin/server.js"]
+```
+
+O exemplo usa o `output` de `config/swagger.ts` acima. Copie os arquivos para os mesmos caminhos relativos à raiz da aplicação no runner. A geração offline não altera os requisitos de ambiente do próprio `node ace build` nem do servidor.
+
+## API programática e documentos independentes
 
 ```ts
-// example to override ApiKeyAuth
-securitySchemes: {
-  ApiKeyAuth: {
-    type: "apiKey"
-    in: "header",
-    name: "X-API-Key"
+import swagger, { type SwaggerOptions } from '@gabbrieu/adonis-autoswagger'
+
+const shared: SwaggerOptions = {
+  mode: 'ast', path: process.cwd(), tsconfig: 'tsconfig.json', strict: true,
+  ignore: ['/docs', '/openapi.*'],
+  authMiddlewares: ['partnerAuth'],
+  defaultSecurityScheme: 'Partners',
+  defaultSecurityScopes: ['read'],
+  securitySchemes: {
+    Partners: {
+      type: 'oauth2',
+      flows: { clientCredentials: { tokenUrl: '/token', scopes: { read: 'Read' } } },
+    },
+  },
+}
+const partners = { ...shared, include: ['/b2b/*'], output: { json: 'openapi/b2b.json' } }
+const staff = { ...shared, include: ['/staff/*'], output: { yaml: 'openapi/staff.yml' } }
+await Promise.all([swagger.writeFile(undefined, partners), swagger.writeFile(undefined, staff)])
+const spec = await swagger.generate(partners)
+const yaml = swagger.jsonToYaml(spec)
+```
+
+Cada geração cria um `Program`, um `TypeChecker` e um conjunto próprio de componentes. `generate(options, routes?)` sempre gera em memória. `writeFile(routes, options)` gera e grava os formatos escolhidos. Use destinos diferentes em chamadas concorrentes.
+
+Se já dispõe de `router.toJSON()`, use `await swagger.json(router.toJSON(), partners)` ou `await swagger.docs(router.toJSON(), partners)`. Aceitamos uma lista ou um objeto com listas de rotas, handlers inline, referências em string e tuplas lazy. Para dados serializados, use nomes de middleware em um array ou em `meta.resolvedMiddleware`. O modo AST não chama métodos de coleções de middleware da aplicação. Forneça `security` em um override se o dado serializado não contiver esses nomes. Uma classe eager entregue como valor runtime perde o caminho do import. Prefira a tupla lazy ou a leitura da rota no próprio fonte.
+
+As interfaces `ui(url, options)`, `scalar(url, proxyUrl?)`, `rapidoc(url, style?)` e `stoplight(url, theme?)` continuam disponíveis. O HTML dessas interfaces usa recursos de CDN.
+
+## Seleção e referências
+
+- As rotas começam em `start/routes.ts` ou em `entrypoints`. O leitor acompanha imports locais por efeito colateral, grupos aninhados, `prefix`, `use`, `middleware`, parâmetros `:id`, handlers inline, strings, tuplas lazy e imports diretos. Reconhece verbos HTTP, `any`, `route` e `match` com lista de verbos estática. Omite HEAD quando GET já está presente. Em uma entrada PUT/PATCH conjunta, `preferredPutPatch` escolhe o verbo (padrão PUT).
+- `include` seleciona padrões originais do Adonis depois dos prefixos, por exemplo `POST /b2b/token` ou `/v?/users/*`. Nas rotas, `*` atravessa barras e `?` representa um caractere. `exclude` e o antigo `ignore` sempre prevalecem. O filtro é aplicado antes de resolver o handler.
+- `models` e `validators` são independentes. Cada `include` substitui suas raízes padrão. `[]` desabilita a categoria. Um diretório inclui descendentes, um arquivo seleciona aquele fonte, `*` e `?` atuam em um segmento e `**` atravessa diretórios. As exclusões prevalecem. Use caminhos relativos, absolutos ou aliases. O leitor considera `tsconfig.json`, `extends`, `paths`, `package.json#imports` e imports JS apontando para TS.
+- As raízes padrão abrangem `app/models`, `app/interfaces`, `app/types` e `app/validators`, suas variantes com inicial maiúscula e os aliases convencionais. Inclua também arquivos de campos compartilhados dos validators. Os arquivos de registro de macros e helpers precisam pertencer ao programa TS. Podem ficar fora das raízes dos schemas. Exclusões explícitas e `@no-swagger` restringem a análise desses auxiliares.
+- O compilador pode ler dependências do projeto para resolver símbolos. Os filtros de schemas controlam a publicação. Um símbolo excluído ou marcado com `@no-swagger` não é publicado. Uma referência a ele causa erro. Oculte o campo que aponta para ele ou forneça uma representação pública explícita.
+- Somente componentes alcançáveis entram na especificação. O percurso segue `$ref` locais em parâmetros, respostas, headers, requests, arrays, composições, propriedades, discriminadores e ciclos. Referências externas ficam intactas, sem download. `components` recebe definições OpenAPI declarativas. Definições ausentes, colisões e referências ambíguas causam erro. Use um símbolo importado ou restrinja as fontes. Instâncias genéricas recebem um sufixo estável segundo seus argumentos.
+- `info`, `servers`, `tags`, `security` e `securitySchemes` aceitam metadados OpenAPI. Mantemos BearerAuth, BasicAuth e ApiKeyAuth e mesclamos os esquemas fornecidos, inclusive OAuth2. `auth`, `auth:api` e `authMiddlewares` ativam o esquema padrão. Os escopos vêm de `defaultSecurityScopes`. O decorator pode definir `security` por operação. `tagIndex` conta segmentos a partir da barra inicial. Em `/api/v1/users`, use 3 para USERS.
+
+## Decorators
+
+```ts
+import { AutoSwagger } from '@gabbrieu/adonis-autoswagger'
+import { tokenValidator } from '#validators/public/token'
+import Account from '#models/account'
+
+export class B2BAuthControllerDocumentation {
+  static token() {
+    return {
+      operationId: 'issueToken',
+      tag: 'sessions',
+      summary: 'Emitir token',
+      description: 'Abre uma sessão de parceiro.',
+      requestBody: tokenValidator,
+      responseBody: {
+        200: {
+          body: { account: Account, token: 'string' },
+          example: { token: 'example', account: { id: 1 } },
+          description: 'Autenticado',
+        },
+        401: { description: 'Credenciais inválidas' },
+      },
+      paramHeader: { 'X-Request-Id': { type: 'string', required: true } },
+    }
   }
 }
-```
 
-**defaultSecurityScheme**
-
-Override the default security scheme.
-
-- BearerAuth
-- BasicAuth
-- ApiKeyAuth
-- your own defined under `securitySchemes`
-
-**authMiddlewares**
-
-If a route uses a middleware named `auth`, `auth:api`, AutoSwagger will detect it as a Swagger security method. However, you can implement other middlewares that handle authentication.
-
-### Modify generated output
-
-```ts
-Route.get("/myswagger", async () => {
-  const json = await AutoSwagger.json(Route.toJSON(), swagger);
-  // modify json to your hearts content
-  return AutoSwagger.jsonToYaml(json);
-});
-
-Route.get("/docs", async () => {
-  return AutoSwagger.ui("/myswagger", swagger);
-});
-```
-
-### Custom Paths in adonisJS v6
-
-AutoSwagger supports the paths set in `package.json`. Interfaces are expected to be in `app/interfaces`. However, you can override this, by modifying package.json as follows.
-
-```json
-//...
-"imports": {
-  // ...
-  "#interfaces/*": "./app/custom/path/interfaces/*.js"
-  // ...
-}
-//...
-
-```
-
----
-
-## 📃 Configure
-
-### `tagIndex`
-
-Tags endpoints automatically
-
-- If your routes are `/api/v1/products/...` then your tagIndex should be `3`
-- If your routes are `/v1/products/...` then your tagIndex should be `2`
-- If your routes are `/products/...` then your tagIndex should be `1`
-
-### `ignore`
-
-Ignores specified paths using glob patterns. Use `*` to match any sequence of characters and `?` to match a single character.
-`/test/*` ignores everything starting with `/test/`, `*/test` ignores everything ending with `/test`, and `/v?/users` matches paths like `/v1/users` and `/v2/users`.
-
-### `common`
-
-Sometimes you want to use specific parameters or headers on multiple responses.
-
-_Example:_ Some resources use the same filter parameters or return the same headers.
-
-Here's where you can set these and use them with `paramUse` and `responseHeaderUse`. See practical example for further details.
-
----
-
-# 💫 Extend Controllers
-
-## Add additional documentation to your Controller methods
-
-Import the method decorator and place it directly above the controller method.
-
-```ts
-import { AutoSwagger } from "@gabbrieu/adonis-autoswagger";
-```
-
-**summary**
-A summary of what the action does.
-
-**tag**
-Set a custom tag for this action.
-
-**description**
-A detailed description of what the action does.
-
-**hideControllerPath**
-Hides the generated controller file path and action from the operation description. Defaults to `true`. Set it to `false` on a route to show the path for that action.
-
-**operationId**
-An optional unique string used to identify an operation. If provided, these IDs must be unique among all operations described in your API.
-
-**responseBody**
-A map keyed by HTTP status. Values can be a schema reference string, a class/model value, a validator, a custom object, or a wrapper with `body`, `description`, and `headers`.
-
-**responseHeaderUse**
-A map keyed by HTTP status with names from `config/swagger.ts` `common.headers`.
-
-**paramPath**, **paramQuery**, **paramHeader**, **paramCookie**
-Parameter maps keyed by parameter name. Each parameter accepts `description`, `type`, `required`, `example`, `enum`, or a full `schema`.
-
-**paramUse**
-An array of names from `config/swagger.ts` `common.parameters`.
-
-**requestBody**
-A definition of the expected request body. It can be a validator, a schema reference string like `'<Model>'`, a class/model value, or a custom object.
-
-**requestFormDataBody**
-A definition of the expected request body using `multipart/form-data`.
-
----
-
-# 🤘Examples
-
-## Decorator examples
-
-```ts
-@AutoSwagger({
-  responseBody: {
-    200: '<Product[]>.with(relations)',
-    404: {
-      description: 'Product could not be found',
-    },
-  },
-  responseHeaderUse: {
-    200: ['paginated'],
-  },
-  paramPath: {
-    id: {
-      description: 'The ID of the source',
-      type: 'number',
-      required: true,
-    },
-  },
-  paramQuery: {
-    page: {
-      description: 'The page number',
-      type: 'number',
-    },
-  },
-  requestBody: '<Product>',
-  hideControllerPath: false,
-})
-```
-
-Reference strings still support `.with()`, `.exclude()`, `.append()`, `.paginated()`, `.only()`, and array refs like `'<Product[]>'`.
-
-```ts
-@AutoSwagger({
-  requestFormDataBody: {
-    name: { type: 'string' },
-    picture: { type: 'string', format: 'binary' },
-  },
-  responseBody: {
-    200: {
-      body: { token: 'string' },
-      description: 'Authenticated',
-      headers: {
-        'X-Request-Id': {
-          description: 'Request identifier',
-          schema: { type: 'string', example: 'req_123' },
-        },
-      },
-    },
-  },
-})
-```
-
----
-
-# **Practical example**
-
-`config/swagger.ts`
-
-```ts
-export default {
-  path: __dirname + "../",
-  title: "YourProject",
-  version: "1.0.0",
-  tagIndex: 2,
-  ignore: ["/swagger", "/docs", "/v1", "/", "/something/*", "*/something"],
-  common: {
-    parameters: {
-      sortable: [
-        {
-          in: "query",
-          name: "sortBy",
-          schema: { type: "string", example: "foo" },
-        },
-        {
-          in: "query",
-          name: "sortType",
-          schema: { type: "string", example: "ASC" },
-        },
-      ],
-    },
-    headers: {
-      paginated: {
-        "X-Total-Pages": {
-          description: "Total amount of pages",
-          schema: { type: "integer", example: 5 },
-        },
-        "X-Total": {
-          description: "Total amount of results",
-          schema: { type: "integer", example: 100 },
-        },
-        "X-Per-Page": {
-          description: "Results per page",
-          schema: { type: "integer", example: 20 },
-        },
-      },
-    },
-  },
-};
-```
-
-`app/Controllers/Http/SomeController.ts`
-
-```ts
-import { AutoSwagger } from "@gabbrieu/adonis-autoswagger";
-import {
-  createProductValidator,
-  updateProductValidator,
-} from "#validators/product";
-
-export default class SomeController {
-  @AutoSwagger({
-    operationId: "getProducts",
-    description: "Returns array of products and its relations",
-    responseBody: {
-      200: "<Product[]>.with(relations)",
-    },
-    paramUse: ["sortable", "filterable"],
-    responseHeaderUse: {
-      200: ["paginated"],
-    },
-  })
-  public async index({ request, response }: HttpContextContract) {}
-
-  @AutoSwagger({
-    description:
-      "Returns a product with its relation on user and user relations",
-    paramPath: {
-      id: {
-        description: "Describe the path param",
-        type: "string",
-        required: true,
-      },
-    },
-    paramQuery: {
-      foo: {
-        description: "Describe the query param",
-        type: "string",
-        required: true,
-      },
-    },
-    responseBody: {
-      200: "<Product>.with(user, user.relations)",
-      404: {
-        description: "Product could not be found",
-      },
-    },
-  })
-  public async show({ request, response }: HttpContextContract) {}
-
-  @AutoSwagger({
-    requestBody: updateProductValidator,
-    responseBody: {
-      200: "<Product>",
-      404: {
-        description: "Product could not be found",
-      },
-    },
-  })
-  public async update({ request, response }: HttpContextContract) {}
-
-  @AutoSwagger({
-    summary: "Lorem ipsum dolor sit amet",
-    paramPath: {
-      provider: {
-        description: "The login provider to be used",
-        enum: ["google", "facebook", "apple"],
-      },
-    },
-    responseBody: {
-      200: { token: "string" },
-    },
-    requestBody: createProductValidator,
-  })
-  public async myCustomFunction({ request, response }: HttpContextContract) {}
+export default class AuthController {
+  @AutoSwagger(B2BAuthControllerDocumentation.token())
+  async token() {}
 }
 ```
 
----
+A classe de documentação pode estar em outro arquivo, inclusive via reexport. O analisador lê o retorno estático de um método sem argumentos com constantes locais, objetos, arrays e spreads. Não importa controllers, invoca decorators nem executa o método.
 
-## What does it do?
-
-AutoSwagger tries to extracat as much information as possible to generate swagger-docs for you.
-
-## Paths
-
-Automatically generates swagger path-descriptions, based on your application routes. It also detects endpoints, protected by the auth-middlware.
-
-![paths](https://i.imgur.com/EnPw6xT.png)
-
-### Responses and RequestBody
-
-Generates responses and requestBody based on your controller decorators (see Examples)
-
----
-
-## Schemas
-
-### Models
-
-Automatically generates swagger schema-descriptions based on your models
-
-![alt](https://i.imgur.com/FEdLplp.png)
-
-### Interfaces
-
-Instead of using `param: any` you can now use custom interfaces `param: UserDetails`. The interfaces files need to be located at `app/Interfaces/`
-
-### Enums
-
-If you use enums in your models, AutoSwagger will detect them from `app/Types/` folder and add them to the schema.
-If you want to add enum on ExampleValue, you can use `.append(enumFieldExample)`
-
-Example:
+Também aceita `@AutoSwagger({ ... })`, `requestFormDataBody`, `paramPath`, `paramQuery`, `paramHeader`, `paramCookie`, `paramUse` e `responseHeaderUse`. Reutilize parâmetros com `common.parameters` e cabeçalhos com `common.headers`. Exemplo:
 
 ```ts
 @AutoSwagger({
-  responseBody: {
-    200: '<Model>.with(relations).append(enumFieldExample)',
-  },
+  requestFormDataBody: { picture: { type: 'string', format: 'binary', required: true } },
+  paramPath: { id: { type: 'integer' } },
+  paramQuery: { sort: { enum: ['name', 'date'] } },
+  paramUse: ['paging'],
+  responseHeaderUse: { 200: ['tracing'] },
+  responseBody: { 200: '<Account[]>.with(relations).paginated(data,meta)' },
 })
 ```
 
-## Extend Models
+Use `<Account>` ou `<Account[]>` para referências em string. `.only()`, `.exclude()`, `.with()` e `.append()` afetam exemplos. Para restringir o contrato publicado, declare um DTO público. `showFullPath` e `hideControllerPath` controlam a exibição do controller na descrição.
 
-Add additional documentation to your Models properties.
+### Models e DTOs
 
-### SoftDelete
-
-Either use `compose(BaseModel, SoftDeletes)` or add a line `@swagger-softdeletes` to your Model.
-
-## Attention
-
-The below comments MUST be placed **1 line** above the property.
-
----
-
-**@no-swagger**
-Although, autoswagger detects `serializeAs: null` fields automatically, and does not show them. You can use @no-swagger for other fields.
-
-You can also place `@no-swagger` directly above a model, interface, enum, type, or validator export to prevent that entity from being added to `components.schemas`.
-
-**@enum(foo, bar)**
-If a field has defined values, you can add them into an enum. This is usesfull for something like a status field.
-
-**@format(string)**
-Specify a format for that field, i.e. uuid, email, binary, etc...
-
-**@example(foo bar)**
-Use this field to provide own example values for specific fields
-
-**@props({"minLength": 10, "foo": "bar"})**
-Use this field to provide additional properties to a field, like minLength, maxLength, etc. Needs to bee valid JSON.
-
-**@required**
-Specify that the field is required
+Classes, interfaces, aliases de tipos, herança, literais, unions, interseções, arrays e genéricos simples são resolvidos por símbolo. Relações Lucid como `HasMany<typeof User>` e `BelongsTo<typeof Team>` geram referências. Campos privados, estáticos, `serializeAs: null` e `@no-swagger` são omitidos. `snakeCase` é verdadeiro por padrão nos models e interfaces. Os campos Vine preservam a grafia HTTP.
 
 ```ts
-// @no-swagger
-export default class InternalModel extends BaseModel {
+export default class Account extends BaseModel {
   @column()
-  public internalCode: string
+  // @required @format(uuid) @example(123e4567-e89b-12d3-a456-426614174000)
+  declare publicId: string
+
+  // @enum(active,disabled) @props({"minLength":3})
+  declare status: string
+
+  // @no-swagger
+  declare internalKey: string
 }
-
-// SomeModel.js
-@hasMany(() => ProductView)
-// @no-swagger
-public views: HasMany<typeof ProductView>
-
-
-@column()
-// @enum(pending, active, deleted)
-public status: string
-
-@column()
-// @example(johndoe@example.com)
-public email: string
-
-@column()
-// @props({"minLength": 10})
-public age: number
-
 ```
 
----
+Use `@required` em classes. Campos obrigatórios em interfaces e tipos de objeto são inferidos pela ausência de `?` e `undefined`. `@props` recebe JSON válido. Um comentário `@no-swagger` antes da entidade oculta toda a declaração.
 
-## Production environment
+## VineJS e macros
 
-> [!WARNING]
-> Make sure **NODE_ENV=production** in your production environment or whatever you set in `options.productionEnv`
+O leitor segue `vine.compile`, `vine.create`, `vine.object`, arrays, records, objetos compartilhados, `.clone()`, `.getProperties()`, spreads, enums importados e `Object.values`. Interpreta restrições estáticas comuns como limites, tamanhos, email, UUID, expressões regulares literais sem flags, `optional` e `nullable`. Um `transform` posterior não muda a representação de entrada.
 
-To make it work in production environments, additional steps are required
+### Inferência automática
 
-- Create a new command for `docs:generate` [See official documentation](https://docs.adonisjs.com/guides/ace/creating-commands)
-  - This should create a new file in `commands/DocsGenerate.ts`
-
-- Use the provided [`DocsGenerate.ts.examle`](https://github.com/gabbrieu/adonis-autoswagger/blob/main/DocsGenerate.ts.example)/[`DocsGeneratev6.ts.example`](https://github.com/gabbrieu/adonis-autoswagger/blob/main/DocsGeneratev6.ts.example) and put its contents into your newly created `DocsGenerate.ts`
-
-- Modify `/start/env.ts` as follows
+Nenhum cadastro é necessário para macros reconhecíveis. Este é o trecho de uso da [fixture de entrada](tests/fixtures/offline/contracts/input.ts):
 
 ```ts
-//...
-// this is necessary to make sure that the `DocsGenerate` command will run in CI/CD pipelines without setting environment variables
-const isNodeAce = process.argv.some(
-  (arg) => arg.endsWith("/ace") || arg === "ace"
-);
-
-export default await Env.create(
-  new URL("../", import.meta.url),
-  isNodeAce
-    ? {}
-    : {
-        // leave other settings as is
-        NODE_ENV: Env.schema.enum([
-          "development",
-          "production",
-          "test",
-        ] as const),
-        PORT: Env.schema.number(),
-      }
-);
-
-//...
+vine.compile(vine.object({
+  doc: vine.document({ type: 'both' }).transform(value => onlyNumbers(value)),
+  personal: vine.document({ type: 'cpf' }).nullable().optional(),
+  business: vine.document({ type: 'cnpj' }),
+  date: vine.datetime({ format: 'yyyy-MM-dd' }),
+  otherDate: vine.datetime().format('dd/MM/yyyy'),
+  code: vine.shortCode({ long: false }),
+}))
 ```
 
-- Execute the following
+Veja [registros](tests/fixtures/offline/start/macros.ts), [classes](tests/fixtures/offline/extensions/classes.ts) e [helpers e regras](tests/fixtures/offline/extensions/helpers.ts). O leitor associa o receptor de `Vine.macro` ou `VineString.macro` ao import, segue aliases, factories, construtores, `super`, a entrada de `BaseLiteralType<Input, Output, CamelCaseOutput>`, `schemaName`, `symbols.SUBTYPE` e regras de `createRule`. A análise é independente para cada campo e propaga argumentos, defaults e ramificações estáticas. O resultado depende do código disponível:
 
-```bash
-node ace docs:generate
-node ace build --production
-cp swagger.yml build/
+- Os três campos de documento recebem strings. As descrições inferidas são **CPF ou CNPJ** para `both`, **CPF** para `cpf` e **CNPJ** para `cnpj`. As opções de configuração não viram um enum do campo. Expressões regulares usadas internamente nos [predicados](tests/fixtures/offline/extensions/predicates.ts) e cálculos de verificação não impõem padrões ao texto enviado.
+- A macro de data da fixture recebe texto ou milissegundos e converte ambos em um `DateTime` no servidor. O formato `yyyy-MM-dd` se aplica ao texto. A análise acompanha a troca de formato por `.format(...)` mesmo quando o método clona as validações. `DateTime.fromISO` descreve texto ISO 8601 sem exigir horário. Instâncias de Date e Luxon não aparecem como entrada HTTP.
+- A terceira macro retorna uma cadeia Vine com tamanho mínimo e padrão conforme a opção. O código do pacote não depende dos nomes dessas três macros.
+
+O gerador aproveita siglas em nomes de funções booleanas como `validateCPF` e `isValidCNPJ` quando a regra rejeita a falha com `field.report()`. Ele usa “ou” quando identifica alternativas por `a || b` ou pela segunda tentativa `if (!ok) ok = outroTeste(valor)`. Testes independentes ou unidos por `&&` não são apresentados como alternativas. Para escolher outro texto ou idioma, defina `schema.description` em `vine.macros` ou `vine.fields`.
+
+O analisador distingue o valor recebido dos resultados de operações como `trim()`, `encodeURI()`, `String(...).replace(...)` e testes de regex. Ele segue os dois caminhos quando a decisão depende do conteúdo da requisição. Nenhuma amostra é criada ou validada. Uma rejeição direta por `if (!regex.test(value)) field.report(...)` pode estabelecer um `pattern` quando a expressão é literal, sem flags, e testa a entrada original. `field.mutate()` e `.transform()` afetam a saída do servidor.
+
+Chamadas externas sem implementação disponível, comparações com `field.parent` e datas relativas a `DateTime.local()` ainda exigem metadados quando fazem parte da validação. Use `--strict` para localizar esses casos. O reconhecimento das operações nativas usa os símbolos do TypeScript, preservando os diagnósticos de funções do projeto com o mesmo nome.
+
+### Datas com uma ou duas formas de entrada
+
+Quando a macro aceita texto e números, o OpenAPI usa `oneOf` com o texto primeiro. Para `yyyy-MM-dd`, o exemplo principal começa em `"2026-01-15"`. O ramo numérico traz um exemplo de timestamp Unix em milissegundos. Os exemplos automáticos de data no mesmo objeto usam dias consecutivos na ordem dos campos. Isso ilustra intervalos sem impor regras de validação entre datas.
+
+O conversor pode ser compartilhado por várias macros. O gerador respeita os tipos de entrada declarados em `BaseLiteralType` e reconhece rejeições diretas no início de `createRule`, como `if (typeof value !== 'string') field.report(...)`. Se apenas um tipo JSON for aceito, ele aparece diretamente no schema, sem `oneOf`.
+
+Para publicar exclusivamente o formato em texto mesmo quando o servidor também recebe números, inclua este trecho na configuração. A substituição afeta somente a documentação das chamadas com esses argumentos.
+
+```ts
+vine: {
+  macros: {
+    datetime: {
+      args: [{ format: 'yyyy-MM-dd' }],
+      replace: true,
+      schema: { type: 'string', format: 'date', example: '2026-01-15' },
+    },
+  },
+},
+```
+
+### Extensão declarativa opcional
+
+```ts
+import type { VineOptions } from '@gabbrieu/adonis-autoswagger'
+
+const vine: VineOptions = {
+  macros: {
+    document: [
+      { args: [{ type: 'both' }], schema: { type: 'string', description: 'CPF ou CNPJ' } },
+      { args: [{ type: 'cpf' }], schema: { type: 'string', description: 'CPF' } },
+      { args: [{ type: 'cnpj' }], schema: { type: 'string', description: 'CNPJ' } },
+    ],
+    datetime: {
+      args: [{ format: 'yyyy-MM-dd' }],
+      replace: true,
+      schema: { oneOf: [
+        { type: 'string', format: 'date' },
+        { type: 'number', description: 'Milissegundos desde a época Unix' },
+      ] },
+    },
+  },
+  rules: {
+    exists: { schema: { description: 'O registro deve existir' } },
+    unique: { schema: {} },
+    after: { schema: { description: 'Deve ser posterior à data de referência' } },
+    format: {
+      args: ['dd/MM/yyyy'], replace: true,
+      schema: { oneOf: [
+        { type: 'string', description: 'dd/MM/yyyy' },
+        { type: 'number', description: 'Milissegundos desde a época Unix' },
+      ] },
+    },
+  },
+  fields: {
+    'loginValidator.personal': { schema: { type: 'string', description: 'CPF do titular' } },
+  },
+}
+```
+
+Inclua `vine` no objeto exportado por `config/swagger.ts`, nas opções do gerador ou no JSON do CLI. Cada entrada aceita um mapeamento ou uma lista de casos. `args` compara os argumentos posicionais completos por igualdade estrutural. O primeiro caso exato vence o caso sem `args`. Para callbacks use um caso sem `args`. Uma regra em `.use(myRule(...))` pode ser referida pelo nome da declaração. O schema complementa a inferência. Use `replace: true` para substituí-lo, `optional` e `nullable` para controlar presença e nulos. Um override de campo tem prioridade final. Use caminhos como `loginValidator.items[].id`. Um mapeamento vazio `{ "schema": {} }` reconhece explicitamente uma regra que não altera o contrato.
+
+## Diagnósticos e migração
+
+- `strict: true` ou `--strict` transforma avisos em falhas. Por padrão, uma parte dinâmica gera aviso com localização e mantém apenas a informação estática disponível. Use `onDiagnostic(diagnostic)` na API para coletar avisos em vez de escrevê-los no stderr.
+- O gerador não executa validações, consultas, transformações, callbacks nem expressões do projeto no modo AST. Regras de banco, comparações com outros campos, datas relativas e helpers opacos podem exigir mapeamento. Uma assinatura por declaration merging sem factory pode fornecer o tipo, com aviso. Há limites de profundidade e passos e detecção de ciclos na análise de macros. A análise não é um interpretador geral de TypeScript.
+- Para metadados dinâmicos use, por exemplo, `overrides: { 'POST /v1/token': { summary: 'Token', requestBody: '<Login>' } }`. A chave usa o caminho Adonis antes de converter `:id` em `{id}`. O override substitui o decorator completo e o controller continua sendo verificado. Use rotas serializadas para registros dinâmicos ou recursos como `router.resource`. Mapped types complexos, factories arbitrárias e serializers de runtime podem exigir um schema explícito.
+- Controller, módulo de rotas ou método ausente, referência local quebrada, entidade excluída ou colisão interrompem a geração. Capture `SwaggerError` e consulte `error.diagnostic` para código, arquivo, linha, coluna, rota, ação e mensagem quando disponíveis. O CLI sai com status não zero. Os documentos são montados antes da gravação. Os dois formatos são preparados em temporários, substituídos por rename individual e restaurados em caso de erro de gravação. Não há transação entre arquivos em caso de queda do processo.
+- A geração padrão usa AST. `mode: 'legacy'` na API permite importar controllers para obter metadados runtime em projetos de transição. Exige módulos carregáveis pelo Node, pode executar inicializadores da aplicação e propaga erros de importação. Para validators já carregados, lê somente a estrutura de `toJSON()`. Não há fallback automático para esse modo. O CLI aceita apenas AST.
+- Sem modo explícito, `json()` e `docs()` continuam lendo artefatos quando `NODE_ENV` coincide com `productionEnv` (padrão `production`). Os antigos exemplos de comando Ace dependem do boot da aplicação. O fluxo offline dispensa esses comandos e mudanças em `start/env.ts`.
+- Na migração, revise os filtros, campos obrigatórios, os nomes dos componentes e os exemplos. Schemas não utilizados deixam de aparecer. Exemplos são determinísticos. `title`, `version` e `description` continuam como alternativa a `info`. Os formatos de leitura são preservados.
+
+## Verificação local
+
+```sh
+npm run build
+npm run type-check
+npm test
 ```

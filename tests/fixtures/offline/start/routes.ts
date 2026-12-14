@@ -1,0 +1,12 @@
+import "./public.js";
+import router from "@adonisjs/core/services/router";
+throw new Error("MUST NOT BOOT");
+router.get("/internal", [() => import("#controllers/internal"), "index"]);
+router.get("/missing", [() => import("#controllers/never"), "missing"]);
+router.get("/invalid", [() => import("#controllers/auth"), "notFound"]);
+router.get("/dynamic", [() => import("#controllers/auth"), "dynamic"]);
+router.get("/unknown", [() => import("#controllers/auth"), "unknown"]);
+router.get("/cycle", [() => import("#controllers/auth"), "cycle"]);
+router.get("/private", [() => import("#controllers/auth"), "blocked"]);
+router.get("/more", [() => import("#controllers/auth"), "more"]);
+router.get("/runtime", [() => import("#controllers/auth"), "runtime"]);

@@ -1,0 +1,42 @@
+{
+  "mode": "ast",
+  "strict": true,
+  "include": ["/v1/partners/*"],
+  "exclude": ["*/skip"],
+  "models": { "include": ["domain/person.ts"] },
+  "validators": { "include": ["contracts/**/*.ts"], "exclude": ["contracts/private"] },
+  "info": {"title":"Partners", "version":"1.2", "description":"Partner operations"},
+  "authMiddlewares": ["oauth"],
+  "defaultSecurityScheme":"Partners",
+  "defaultSecurityScopes":["issue"],
+  "securitySchemes": {
+    "Partners": {
+      "type":"oauth2",
+      "flows":{"clientCredentials":{"tokenUrl":"/auth","scopes":{"issue":"Issue tokens"}}}
+    }
+  },
+  "common":{
+    "headers":{"tracing":{"X-Trace":{"schema":{"type":"string"}}}},
+    "parameters":{"paging":[{"$ref":"#/components/parameters/Page"}]}
+  },
+  "components":{
+    "parameters":{"Page":{"name":"page","in":"query","schema":{"$ref":"#/components/schemas/PageNumber"}}},
+    "responses":{
+      "Failure":{"description":"Bad request","content":{"application/json":{"schema":{"anyOf":[{"$ref":"#/components/schemas/Problem"}]}}}},
+      "Unused":{"description":"Private response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Private"}}}}
+    },
+    "schemas":{
+      "PageNumber":{"type":"integer","minimum":1},
+      "Problem":{"oneOf":[{"$ref":"#/components/schemas/Child"}]},
+      "Child":{"type":"object","properties":{"error":{"$ref":"#/components/schemas/Problem"}}},
+      "Private":{"type":"string"}
+    }
+  },
+  "vine": {
+    "rules": {
+      "exists":{"schema":{"description":"Record must exist"}},
+      "unique":{"schema":{}},
+      "custom":{"schema":{}}
+    }
+  }
+}
