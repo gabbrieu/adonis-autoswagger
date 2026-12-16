@@ -149,9 +149,32 @@ Se já dispõe de `router.toJSON()`, use `await swagger.json(router.toJSON(), pa
 
 As interfaces `ui(url, options)`, `scalar(url, proxyUrl?)`, `rapidoc(url, style?)` e `stoplight(url, theme?)` continuam disponíveis. O HTML dessas interfaces usa recursos de CDN.
 
+## Mostrar apenas operações documentadas
+
+Desde a versão 2.1, use `onlyDocumented: true` para gerar uma referência a partir das rotas da aplicação, sem manter uma segunda lista de endpoints.
+
+```ts
+import type { SwaggerOptions } from '@gabbrieu/adonis-autoswagger'
+
+export default {
+  entrypoints: ['start/routes.ts'],
+  onlyDocumented: true,
+  exclude: ['/partners', '/partners/*', '/documentation'],
+  strict: true,
+  output: { json: 'openapi/internal.json' },
+} satisfies SwaggerOptions
+```
+
+- Um método com `@AutoSwagger(OrdersDocumentation.index())` entra em todos os caminhos que apontam para ele e passam pelos filtros. Um POST sem documentação fica de fora mesmo quando compartilha o caminho de um GET documentado.
+- Para documentar sem decorator, inclusive um handler inline, use `overrides: { 'GET /health': { summary: 'Estado do serviço' } }`. O override substitui os metadados do decorator naquela operação. Exclusões e `@no-swagger` continuam valendo.
+- Objetos vazios, nomes de método, comentários comuns e respostas geradas automaticamente não qualificam a operação. O padrão é `onlyDocumented: false`. Também funciona com rotas serializadas e com a opção `--only-documented` do CLI.
+- O filtro é aplicado durante a geração. Ao usar `mode: 'artifact'`, recrie o arquivo no builder sempre que mudar a seleção. Proteja o acesso ao arquivo e à rota da documentação separadamente.
+
 ## Seleção e referências
 
 - As rotas começam em `start/routes.ts` ou em `entrypoints`. O leitor acompanha imports locais por efeito colateral, grupos aninhados, `prefix`, `use`, `middleware`, parâmetros `:id`, handlers inline, strings, tuplas lazy e imports diretos. Reconhece verbos HTTP, `any`, `route` e `match` com lista de verbos estática. Omite HEAD quando GET já está presente. Em uma entrada PUT/PATCH conjunta, `preferredPutPatch` escolhe o verbo (padrão PUT).
+- `router.resource` e `router.shallowResource` aceitam nomes aninhados, `only`, `except`, `apiOnly`, `params` e middleware por ação. Com `onlyDocumented`, ações convencionais ausentes de um controller parcial ficam de fora. Um controller inexistente, um método de tupla inválido ou uma ação ausente com override continuam causando erro.
+- Em condições booleanas literais, o leitor segue o ramo ativo. Com `onlyDocumented`, se a condição depender do ambiente, o leitor considera os dois ramos de `if` e ternários, além do lado direito de `&&` e `||`, sem executar o projeto. Assim, a referência pode incluir uma operação documentada habilitada só em outro ambiente. Use `exclude`, entradas específicas ou rotas serializadas para restringi-la. Operações duplicadas geram erro.
 - `include` seleciona padrões originais do Adonis depois dos prefixos, por exemplo `POST /b2b/token` ou `/v?/users/*`. Nas rotas, `*` atravessa barras e `?` representa um caractere. `exclude` e o antigo `ignore` sempre prevalecem. O filtro é aplicado antes de resolver o handler.
 - `models` e `validators` são independentes. Cada `include` substitui suas raízes padrão. `[]` desabilita a categoria. Um diretório inclui descendentes, um arquivo seleciona aquele fonte, `*` e `?` atuam em um segmento e `**` atravessa diretórios. As exclusões prevalecem. Use caminhos relativos, absolutos ou aliases. O leitor considera `tsconfig.json`, `extends`, `paths`, `package.json#imports` e imports JS apontando para TS.
 - As raízes padrão abrangem `app/models`, `app/interfaces`, `app/types` e `app/validators`, suas variantes com inicial maiúscula e os aliases convencionais. Inclua também arquivos de campos compartilhados dos validators. Os arquivos de registro de macros e helpers precisam pertencer ao programa TS. Podem ficar fora das raízes dos schemas. Exclusões explícitas e `@no-swagger` restringem a análise desses auxiliares.
@@ -326,7 +349,7 @@ Inclua `vine` no objeto exportado por `config/swagger.ts`, nas opções do gerad
 
 - `strict: true` ou `--strict` transforma avisos em falhas. Por padrão, uma parte dinâmica gera aviso com localização e mantém apenas a informação estática disponível. Use `onDiagnostic(diagnostic)` na API para coletar avisos em vez de escrevê-los no stderr.
 - O gerador não executa validações, consultas, transformações, callbacks nem expressões do projeto no modo AST. Regras de banco, comparações com outros campos, datas relativas e helpers opacos podem exigir mapeamento. Uma assinatura por declaration merging sem factory pode fornecer o tipo, com aviso. Há limites de profundidade e passos e detecção de ciclos na análise de macros. A análise não é um interpretador geral de TypeScript.
-- Para metadados dinâmicos use, por exemplo, `overrides: { 'POST /v1/token': { summary: 'Token', requestBody: '<Login>' } }`. A chave usa o caminho Adonis antes de converter `:id` em `{id}`. O override substitui o decorator completo e o controller continua sendo verificado. Use rotas serializadas para registros dinâmicos ou recursos como `router.resource`. Mapped types complexos, factories arbitrárias e serializers de runtime podem exigir um schema explícito.
+- Para metadados dinâmicos use, por exemplo, `overrides: { 'POST /v1/token': { summary: 'Token', requestBody: '<Login>' } }`. A chave usa o caminho Adonis antes de converter `:id` em `{id}`. O override substitui o decorator completo e o controller continua sendo verificado. Use rotas serializadas para registros dinâmicos, como laços sobre resultados de consultas. Mapped types complexos, factories arbitrárias e serializers de runtime podem exigir um schema explícito.
 - Controller, módulo de rotas ou método ausente, referência local quebrada, entidade excluída ou colisão interrompem a geração. Capture `SwaggerError` e consulte `error.diagnostic` para código, arquivo, linha, coluna, rota, ação e mensagem quando disponíveis. O CLI sai com status não zero. Os documentos são montados antes da gravação. Os dois formatos são preparados em temporários, substituídos por rename individual e restaurados em caso de erro de gravação. Não há transação entre arquivos em caso de queda do processo.
 - A geração padrão usa AST. `mode: 'legacy'` na API permite importar controllers para obter metadados runtime em projetos de transição. Exige módulos carregáveis pelo Node, pode executar inicializadores da aplicação e propaga erros de importação. Para validators já carregados, lê somente a estrutura de `toJSON()`. Não há fallback automático para esse modo. O CLI aceita apenas AST.
 - Sem modo explícito, `json()` e `docs()` continuam lendo artefatos quando `NODE_ENV` coincide com `productionEnv` (padrão `production`). Os antigos exemplos de comando Ace dependem do boot da aplicação. O fluxo offline dispensa esses comandos e mudanças em `start/env.ts`.

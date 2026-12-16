@@ -382,6 +382,11 @@ function operation(
 
 export async function generate(options: SwaggerOptions, routes?: unknown) {
   const p = new Project(options, !!routes);
+  if (
+    options.onlyDocumented !== undefined &&
+    typeof options.onlyDocumented !== "boolean"
+  )
+    p.fail("CONFIG", "Expected a boolean for onlyDocumented");
   const schemas = new Schemas(p);
   const paths: Json = Object.create(null);
   const tags = new Map<string, Json>();
@@ -391,13 +396,20 @@ export async function generate(options: SwaggerOptions, routes?: unknown) {
     const resolved = controller(p, route);
     if (resolved && (hidden(resolved.cls) || hidden(resolved.method))) continue;
     const override = options.overrides?.[p.context.route];
-    const data =
+    const metadata =
       override ??
       (resolved &&
         (options.mode === "legacy"
           ? await (await import("../legacy.js")).metadata(p, resolved)
-          : decorator(p, resolved.method))) ??
-      {};
+          : decorator(p, resolved.method)));
+    // Filter before supplying fallback summaries/responses or walking any schemas.
+    if (
+      options.onlyDocumented &&
+      (!metadata ||
+        !Object.values(metadata).some((value) => value !== undefined))
+    )
+      continue;
+    const data = metadata ?? {};
     const collection = route.serialized?.middleware;
     if (
       collection &&

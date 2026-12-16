@@ -37,6 +37,8 @@ export interface GenerationOptions {
   configFile?: string | false;
   tsconfig?: string;
   entrypoints?: string[];
+  /** Include only operations with explicit decorator metadata or a route override. */
+  onlyDocumented?: boolean;
   include?: string[];
   exclude?: string[];
   models?: SourceFilter;

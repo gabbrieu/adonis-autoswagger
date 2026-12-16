@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { resourceRoutes } from "./resources.js";
 import { glob, position, Project, unwrap, type Json } from "./project.js";
 import {
   follow,
@@ -16,6 +17,7 @@ interface Route {
   node?: ts.Node;
   handler?: ts.Expression;
   serialized?: Json;
+  resourceAction?: string;
 }
 
 export interface Operation extends Route {
@@ -49,6 +51,43 @@ function names(p: Project, input: ts.Expression): string[] {
   if (ts.isIdentifier(value)) return [value.text];
   p.warn("MIDDLEWARE", "Unresolved middleware name", input);
   return [];
+}
+
+// Never execute guards or read the application environment. A non-literal
+// condition can describe a route that is enabled only in some deployments.
+function guard(
+  p: Project,
+  input: ts.Expression,
+  depth = 0
+): boolean | undefined {
+  if (depth >= 32) return;
+  const expr = follow(p, input);
+  if (expr.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (
+    expr.kind === ts.SyntaxKind.FalseKeyword ||
+    expr.kind === ts.SyntaxKind.NullKeyword
+  )
+    return false;
+  if (
+    ts.isPrefixUnaryExpression(expr) &&
+    expr.operator === ts.SyntaxKind.ExclamationToken
+  ) {
+    const value = guard(p, expr.operand, depth + 1);
+    return value === undefined ? undefined : !value;
+  }
+  if (ts.isBinaryExpression(expr)) {
+    const op = expr.operatorToken.kind;
+    if (
+      op === ts.SyntaxKind.AmpersandAmpersandToken ||
+      op === ts.SyntaxKind.BarBarToken
+    ) {
+      const first = guard(p, expr.left, depth + 1);
+      if (first === undefined) return;
+      return first === (op === ts.SyntaxKind.AmpersandAmpersandToken)
+        ? guard(p, expr.right, depth + 1)
+        : first;
+    }
+  }
 }
 
 function routeFiles(p: Project) {
@@ -97,11 +136,42 @@ function routeFiles(p: Project) {
       if (node.expression) visit(unwrap(node.expression), prefix, middleware);
       return;
     }
+    if (ts.isIfStatement(node) || ts.isConditionalExpression(node)) {
+      const condition = ts.isIfStatement(node)
+        ? node.expression
+        : node.condition;
+      const yes = ts.isIfStatement(node) ? node.thenStatement : node.whenTrue;
+      const no = ts.isIfStatement(node) ? node.elseStatement : node.whenFalse;
+      const value = guard(p, condition);
+      if (value === undefined && !p.options.onlyDocumented) {
+        if (ts.isIfStatement(node))
+          p.warn(
+            "ROUTES",
+            "Dynamic route registration. Supply static entrypoints or serialized routes.",
+            node
+          );
+        return;
+      }
+      if (value !== false) visit(yes, prefix, middleware);
+      if (no && value !== true) visit(no, prefix, middleware);
+      return;
+    }
     if (
-      ts.isIfStatement(node) ||
-      ts.isIterationStatement(node, false) ||
-      ts.isSwitchStatement(node)
+      ts.isBinaryExpression(node) &&
+      p.options.onlyDocumented &&
+      (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+        node.operatorToken.kind === ts.SyntaxKind.BarBarToken)
     ) {
+      const value = guard(p, node.left);
+      if (
+        value === undefined ||
+        value ===
+          (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+      )
+        visit(node.right, prefix, middleware);
+      return;
+    }
+    if (ts.isIterationStatement(node, false) || ts.isSwitchStatement(node)) {
       p.warn(
         "ROUTES",
         "Dynamic route registration. Supply static entrypoints or serialized routes.",
@@ -133,6 +203,7 @@ function routeFiles(p: Project) {
     )
       return;
     const [{ name, call }, ...modifiers] = chain;
+    const resource = name === "resource" || name === "shallowResource";
     const inherited = [...middleware];
     for (const mod of modifiers) {
       if (mod.name === "prefix") {
@@ -141,7 +212,7 @@ function routeFiles(p: Project) {
           p.fail("PREFIX", "Unresolved route prefix", mod.call);
         prefix = join(prefix, part);
       }
-      if (mod.name === "use" || mod.name === "middleware")
+      if (!resource && (mod.name === "use" || mod.name === "middleware"))
         for (const arg of mod.call.arguments) inherited.push(...names(p, arg));
     }
     const args = call.arguments;
@@ -162,6 +233,25 @@ function routeFiles(p: Project) {
       activeGroups.add(group);
       visit(group.body, prefix, inherited);
       activeGroups.delete(group);
+      return;
+    }
+    if (resource) {
+      for (const route of resourceRoutes(
+        p,
+        call,
+        modifiers,
+        name === "shallowResource"
+      )) {
+        routes.push({
+          ...route,
+          pattern: join(prefix, route.pattern),
+          node: call,
+          middleware: [
+            ...inherited,
+            ...route.middleware.flatMap((arg) => names(p, arg)),
+          ],
+        });
+      }
       return;
     }
     if (!verbs.includes(name) && !["any", "route", "match"].includes(name)) {
@@ -338,6 +428,8 @@ function target(
   const node = follow(p, route.handler);
   if (!node) p.fail("HANDLER", "Missing route handler");
   const from = node.getSourceFile().fileName;
+  if (route.resourceAction)
+    return controllerTarget(p, node, route.resourceAction, from);
   if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return;
   if (ts.isIdentifier(node)) {
     const decl = p.declaration(node);
@@ -355,6 +447,15 @@ function target(
   const action = second ? literal(p, second) : "handle";
   if (!action || typeof action !== "string")
     p.fail("ACTION", "Unresolved controller method", second);
+  return controllerTarget(p, first, action, from);
+}
+
+function controllerTarget(
+  p: Project,
+  first: ts.Expression,
+  action: string,
+  from: string
+) {
   p.context.action = action;
   const ref = follow(p, first);
   if (ts.isArrowFunction(ref) || ts.isFunctionExpression(ref))
@@ -399,6 +500,15 @@ export function controller(p: Project, route: Operation) {
   p.syntax(file);
   const type = p.checker.getTypeAtLocation(cls);
   const method = type.getProperty(action)?.valueDeclaration;
+  // Resources declare conventional actions even on partial controllers.
+  // Explicit handlers and overrides must still resolve or fail the build.
+  if (
+    !method &&
+    route.resourceAction &&
+    p.options.onlyDocumented &&
+    !p.options.overrides?.[p.context.route]
+  )
+    return;
   if (
     !method ||
     !(

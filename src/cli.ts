@@ -12,6 +12,7 @@ try {
       "entry": { type: "string", multiple: true },
       "include": { type: "string", multiple: true },
       "exclude": { type: "string", multiple: true },
+      "only-documented": { type: "boolean" },
       "strict": { type: "boolean" },
       "json": { type: "string" },
       "yaml": { type: "string" },
@@ -20,7 +21,7 @@ try {
   });
   if (values.help) {
     console.log(
-      "adonis-autoswagger [--config file.ts|file.json | --no-config] [--root dir] [--tsconfig file] [--entry file] [--include glob] [--exclude glob] [--strict] [--json file] [--yaml file]\nDefaults to config/swagger.ts under the project root, when present."
+      "adonis-autoswagger [--config file.ts|file.json | --no-config] [--root dir] [--tsconfig file] [--entry file] [--include glob] [--exclude glob] [--only-documented] [--strict] [--json file] [--yaml file]\nDefaults to config/swagger.ts under the project root, when present."
     );
   } else {
     if (values.config && values["no-config"])
@@ -29,6 +30,7 @@ try {
       configFile: values["no-config"] ? false : values.config,
       path: values.root,
       tsconfig: values.tsconfig,
+      onlyDocumented: values["only-documented"],
       strict: values.strict,
       entrypoints: values.entry,
       include: values.include,

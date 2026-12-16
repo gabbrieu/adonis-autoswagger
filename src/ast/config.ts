@@ -19,6 +19,7 @@ const critical = new Set([
   "models",
   "validators",
   "entrypoints",
+  "onlyDocumented",
   "output",
   "mode",
   "strict",

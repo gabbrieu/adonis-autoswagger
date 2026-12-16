@@ -1,6 +1,6 @@
 {
   "name": "@gabbrieu/adonis-autoswagger",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Auto-Generate swagger docs for AdonisJS with decorators",
   "type": "module",
   "main": "dist/index.js",
@@ -22,6 +22,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@poppinss/string": "^1.7.1",
     "@vinejs/vine": "^4.4.0",
     "lodash": "^4.18.1",
     "parse-imports": "^3.0.0",
